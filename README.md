@@ -207,6 +207,12 @@ Tagalong-Gifts-for-WooCommerce/
 
 **1.0.0**: Original `functions.php` snippet.
 
+## Support
+
+If this saved you time, you can [buy me a coffee](https://www.patreon.com/Moodisaeed/posts/buy-me-coffee-177606544). It's a one-time tip on Patreon, no subscription.
+
+[![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-Patreon-6B4F3A?style=for-the-badge&logo=patreon&logoColor=white)](https://www.patreon.com/Moodisaeed/posts/buy-me-coffee-177606544)
+
 ## License
 
 [MIT](LICENSE). Free to use, change and share.
