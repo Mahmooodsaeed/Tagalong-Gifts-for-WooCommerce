@@ -197,9 +197,11 @@ Tagalong-Gifts-for-WooCommerce/
 - The gift is added in the storefront cart and checkout. Adding a gift coupon to an order by hand in the admin applies the coupon but doesn't add the gift.
 - The gift product needs a price and must be purchasable. A product with an empty price can't be added to any cart, even for free.
 - The block cart shows the gift as $0.00 with the original price crossed out. The word "Free" appears in the classic cart only.
-- Tested with WordPress 7.1 and WooCommerce 11.1 on PHP 8.3 and 7.4, and with WordPress 6.5 and WooCommerce 8.5 on PHP 8.1.
+- Tested with WordPress 7.2 and WooCommerce 11.4 on PHP 8.3, and with WordPress 6.5 and WooCommerce 8.5 on PHP 8.1.
 
 ## Changelog
+
+**2.1.1**: Tested with WordPress 7.2 and WooCommerce 11.4. Uses WooCommerce's current cart API to decide whether the coupon row shows "Free gift", instead of an older property kept only for backward compatibility.
 
 **2.1.0**: Prepared for WordPress.org. Renamed to Tagalong Gifts for WooCommerce, with the code prefix changed from `gcl_` to `tagalong_` (if you installed 2.0.0, choose the gift on your coupons again). Added `readme.txt`. The coupon screen checks the security token and user permission itself before saving. Passes the official Plugin Check with no errors or warnings.
 

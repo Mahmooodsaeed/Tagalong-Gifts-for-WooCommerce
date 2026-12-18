@@ -2,9 +2,9 @@
 Contributors: moodithegamer
 Tags: woocommerce, coupon, free gift, gift, promotion
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.1.0
+Stable tag: 2.1.1
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -85,6 +85,10 @@ It stores the chosen gift on each coupon, a hidden marker on gift order lines, a
 
 == Changelog ==
 
+= 2.1.1 =
+* Tested with WordPress 7.2 and WooCommerce 11.4.
+* Uses WooCommerce's current cart API to decide whether the coupon row shows "Free gift", instead of an older property kept only for backward compatibility.
+
 = 2.1.0 =
 * First release on WordPress.org.
 * Renamed to Tagalong Gifts for WooCommerce. Code prefix changed from `gcl_` to `tagalong_`. If you installed 2.0.0 from GitHub, choose the gift on your coupons again after updating.
@@ -97,6 +101,9 @@ It stores the chosen gift on each coupon, a hidden marker on gift order lines, a
 * Original code snippet.
 
 == Upgrade Notice ==
+
+= 2.1.1 =
+Tested with WordPress 7.2 and WooCommerce 11.4. No changes to your settings.
 
 = 2.1.0 =
 First WordPress.org release. If you used 2.0.0 from GitHub, choose the gift on your coupons again.

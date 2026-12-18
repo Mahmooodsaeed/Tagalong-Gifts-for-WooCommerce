@@ -3,7 +3,7 @@
  * Plugin Name:          Tagalong Gifts for WooCommerce
  * Plugin URI:           https://github.com/Mahmooodsaeed/Tagalong-Gifts-for-WooCommerce
  * Description:          Give customers a free product when they apply a coupon. Choose the gift on the coupon screen.
- * Version:              2.1.0
+ * Version:              2.1.1
  * Author:               Mahmood Saeed
  * Author URI:           https://www.linkedin.com/in/mahmood-i-saeed
  * License:              MIT
@@ -13,14 +13,14 @@
  * Requires PHP:         7.4
  * Requires Plugins:     woocommerce
  * WC requires at least: 8.5
- * WC tested up to:      11.1
+ * WC tested up to:      11.4
  *
  * @package TagalongGifts
  */
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'TAGALONG_GIFTS_VERSION', '2.1.0' );
+define( 'TAGALONG_GIFTS_VERSION', '2.1.1' );
 define( 'TAGALONG_GIFTS_FILE', __FILE__ );
 
 /**
@@ -572,7 +572,7 @@ final class Tagalong_Gifts {
 		if ( ! $coupon instanceof WC_Coupon || '' === $discount_html || ! WC()->cart || ! $this->gift_id_for( $coupon->get_code() ) ) {
 			return $html;
 		}
-		if ( 0.0 !== (float) WC()->cart->get_coupon_discount_amount( $coupon->get_code(), WC()->cart->display_cart_ex_tax ) ) {
+		if ( 0.0 !== (float) WC()->cart->get_coupon_discount_amount( $coupon->get_code(), ! WC()->cart->display_prices_including_tax() ) ) {
 			return $html;
 		}
 		return str_replace( $discount_html, esc_html__( 'Free gift', 'tagalong-gifts-for-woocommerce' ), $html );
