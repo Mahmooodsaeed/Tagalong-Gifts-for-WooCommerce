@@ -15,6 +15,8 @@ You choose the gift on the coupon's own edit screen. When a customer applies tha
 - **Keeps one gift per coupon.** The customer can't raise the gift's quantity. If they also buy the same product, those units stay paid and appear as a separate line.
 - **Keeps coupon and gift together.** Remove the gift and the coupon is removed. Remove the coupon, or let WooCommerce drop it (for example, the cart falls below the coupon's minimum spend), and the gift is removed.
 - **Refuses a coupon whose gift isn't available** (out of stock, deleted or not for sale), with a clear message instead of a coupon that does nothing.
+- **Comes with a purchase.** The gift needs another product in the cart, so nobody checks out with only the free item. You can turn this off for a coupon.
+- **Shows you problems first.** The coupon list has a **Free gift** column, and warns you when a gift is out of stock, unpublished, deleted or has no price.
 - **Labels the gift everywhere:** "Free gift: with coupon freemug" in the cart, checkout, order emails, My Account and the order screen, plus a private order note.
 - **Works with WooCommerce's current and classic setups:** Cart and Checkout blocks, the classic shortcode pages, and both order storage types (HPOS and the older posts storage).
 
@@ -35,7 +37,8 @@ WooCommerce must be installed and active.
 | **2. Create the coupon** | **Marketing → Coupons → Add coupon**. Enter a code, for example `FREEMUG`. For a gift-only coupon, use **Fixed cart discount** with **Coupon amount 0**. The coupon can also give a normal discount as well as the gift. |
 | **3. Choose the gift** | Still on the **General** tab, search for the product under **Free gift product**. Choose a simple product or one exact variation, like *Hoodie – Medium*. |
 | **4. Add any rules** | Use WooCommerce's normal **Usage restriction** and **Usage limits** tabs: minimum spend, expiry date, one use per customer, and so on. They all still apply. |
-| **5. Publish** | Customers can now use the code in the cart or at checkout. |
+| **5. Giving away samples?** | Check **Gift without a purchase** to let customers claim the gift with nothing else in their cart. |
+| **6. Publish** | Customers can now use the code in the cart or at checkout. |
 
 ![Free gift product field on the coupon screen](screenshots/coupon-settings.png)
 
@@ -47,6 +50,9 @@ WooCommerce must be installed and active.
 | tries to change the gift's quantity | They can't. It stays at 1. |
 | removes the gift | The coupon is removed too, with a message. On the classic cart, **Undo** puts both back. |
 | removes the coupon | The gift is removed. |
+| applies the coupon to an empty cart | The coupon is refused, with a message to add a product first (unless **Gift without a purchase** is checked). |
+| removes the last product they were paying for | The gift and the coupon are removed too. |
+| clicks **Order again** on an old order with a gift | The paid products are added. The old gift is left out, so they aren't charged for it. |
 | no longer meets the coupon's rules | WooCommerce removes the coupon, and the gift goes with it. |
 | applies the coupon when the gift is out of stock | The coupon is refused: *"Sorry, the free gift for this coupon is out of stock right now."* |
 
@@ -87,7 +93,7 @@ add_filter( 'tagalong_gift_coupon_map', function ( $map ) {
 
 ## How it's built
 
-A single-file WordPress plugin ([`tagalong-gifts-for-woocommerce.php`](tagalong-gifts-for-woocommerce.php), about 700 lines with comments) that uses only WooCommerce's own hooks. It has no settings page, no database tables, no JavaScript and no CSS.
+A single-file WordPress plugin ([`tagalong-gifts-for-woocommerce.php`](tagalong-gifts-for-woocommerce.php), about 950 lines with comments) that uses only WooCommerce's own hooks. It has no settings page, no database tables, no JavaScript and no CSS.
 
 ### Highlights
 
@@ -95,6 +101,7 @@ A single-file WordPress plugin ([`tagalong-gifts-for-woocommerce.php`](tagalong-
 - **The price is set, not just displayed.** `woocommerce_before_calculate_totals` sets the gift's price to 0 and its quantity to 1 before every total calculation, so every total, tax line and payment gateway sees the right amount.
 - **Sync in both directions, with a safety net.** Separate hooks handle a coupon being applied or removed and a gift being removed or restored. One sync pass before each total calculation also fixes any mismatch that slipped past them, for example when all coupons are cleared at once.
 - **Validation where WooCommerce expects it.** An unavailable gift makes the coupon invalid through `woocommerce_coupon_is_valid`. WooCommerce then shows the message everywhere, including the block cart.
+- **The gift never affects its own coupon.** Gift lines are left out through `woocommerce_coupon_get_items_to_validate` when WooCommerce checks a coupon's rules. Otherwise a free mug could satisfy "requires a mug", or a gift on sale could break "exclude sale items".
 - **One code path for block and classic checkout.** The gift marker is copied to the order line in `woocommerce_checkout_create_order_line_item`, which both checkouts call. The note is written after the order is saved, from `woocommerce_checkout_order_created` (classic) and `woocommerce_store_api_checkout_order_processed` (blocks), and only once.
 - **Declared compatible** with High-Performance Order Storage and the Cart and Checkout blocks, and uses only WooCommerce's object API for orders.
 - **End-to-end tests** on a real WordPress and WooCommerce site, covering the Store API, the classic cart in a browser, the admin, and the PHP error log.
@@ -105,7 +112,7 @@ A single-file WordPress plugin ([`tagalong-gifts-for-woocommerce.php`](tagalong-
  Customer applies coupon
           │
           ▼
- woocommerce_coupon_is_valid ── gift unavailable? ──► coupon refused, with a message
+ woocommerce_coupon_is_valid ── gift unavailable, or nothing else in the cart? ──► coupon refused, with a message
           │ valid
           ▼
  woocommerce_applied_coupon ──► add gift line { tagalong_gift_for: "freemug" }
@@ -115,6 +122,7 @@ A single-file WordPress plugin ([`tagalong-gifts-for-woocommerce.php`](tagalong-
    • gift price = 0, quantity = 1
    • gift whose coupon is gone ──► remove gift
    • gift coupon whose gift is gone ──► remove coupon
+   • only gifts left in the cart ──► remove coupon and gift
           │
           ▼
  Checkout (classic or blocks)
@@ -142,19 +150,22 @@ A single-file WordPress plugin ([`tagalong-gifts-for-woocommerce.php`](tagalong-
 | Filter | Arguments | Use it to |
 |---|---|---|
 | `tagalong_gift_coupon_map` | `array $map` | Map coupon codes to product or variation IDs in code. It takes priority over the coupon setting. |
-| `tagalong_gift_product_id` | `int $product_id, string $code` | Decide the gift for a coupon at runtime. Return 0 for no gift. |
+| `tagalong_gift_product_id` | `int $product_id, string $code` | Decide the gift for a coupon at runtime. Return 0 for no gift. The gift is added when the coupon is applied; it isn't swapped afterwards. |
+| `tagalong_gift_needs_purchase` | `bool $needed, string $code` | Decide in code whether the gift needs another product in the cart. |
 | `tagalong_remove_coupon_with_gift` | `bool $remove, string $code` | Return `false` to keep the coupon when the customer removes the gift. |
 | `tagalong_free_price_html` | `string $html, array $cart_item` | Change the "Free" label in the classic cart. |
 
-Data it stores: coupon meta `_tagalong_gift_product_id`, order line meta `_tagalong_gift_coupon`, and order meta `_tagalong_gift_note_added`. Deleting the plugin removes the coupon setting. Past orders keep their gift details.
+To set a gift through the WooCommerce REST API, send the coupon's `meta_data` with the key `_tagalong_gift_product_id` and the product ID as the value.
+
+Data it stores: coupon meta `_tagalong_gift_product_id` and `_tagalong_gift_without_purchase`, order line meta `_tagalong_gift_coupon`, and order meta `_tagalong_gift_note_added`. Deleting the plugin removes the coupon settings. Past orders keep their gift details.
 
 ### Tests
 
 The tests start a throwaway WordPress site with [WordPress Playground](https://wordpress.org/playground/), which runs PHP inside Node.js. You don't need a local server, a database or Docker. The site installs the latest WordPress and WooCommerce, mounts this plugin, and creates demo products and coupons.
 
-- **Block cart (Store API):** gift added in any letter case, price 0, quantity locked, removal both ways, paid and gift units kept apart, an out-of-stock gift, a variation as the gift, the code-based map, minimum spend, use alongside a discount coupon, no stray notices, and a full block checkout with the order line and note checked.
-- **Classic cart and checkout** in Chromium: the "Free" labels and fixed quantity, removing the gift with Undo, removing the coupon, and a full classic checkout.
-- **Admin:** the coupon field shows and saves through the product search, a variable product is refused, and the order screen shows the readable gift line.
+- **Block cart (Store API):** gift added in any letter case, price 0, quantity locked, removal both ways, paid and gift units kept apart, an out-of-stock gift, a variation as the gift, the code-based map, minimum spend, the gift needing a purchase, the gift staying out of its own coupon's rules, the last unit in stock, use alongside a discount coupon, no stray notices, and a full block checkout with the order line and note checked.
+- **Classic cart and checkout** in Chromium: the "Free" labels and fixed quantity, removing the gift with Undo, removing the coupon or the last paid product, and a full classic checkout.
+- **Admin:** the coupon field shows and saves through the product search, a variable product is refused, the "Gift without a purchase" box saves, gift problems show on the coupon and in the list, "Order again" leaves the old gift out, and the order screen shows the readable gift line.
 - **PHP log:** fails if the plugin causes any PHP error, warning, notice or deprecation.
 
 Requires Node.js 20.18 or newer.
@@ -177,7 +188,7 @@ A full run takes several minutes, because PHP runs in WebAssembly and is slower 
 ```text
 Tagalong-Gifts-for-WooCommerce/
 ├── tagalong-gifts-for-woocommerce.php   the whole plugin
-├── uninstall.php                     removes the coupon setting when the plugin is deleted
+├── uninstall.php                     removes the coupon settings when the plugin is deleted
 ├── readme.txt                        the WordPress.org listing (description, FAQ, changelog)
 ├── .wordpress-org/                   WordPress.org icon, banner and screenshots
 ├── tests/
@@ -197,9 +208,11 @@ Tagalong-Gifts-for-WooCommerce/
 - The gift is added in the storefront cart and checkout. Adding a gift coupon to an order by hand in the admin applies the coupon but doesn't add the gift.
 - The gift product needs a price and must be purchasable. A product with an empty price can't be added to any cart, even for free.
 - The block cart shows the gift as $0.00 with the original price crossed out. The word "Free" appears in the classic cart only.
-- Tested with WordPress 7.2 and WooCommerce 11.4 on PHP 8.3, and with WordPress 6.5 and WooCommerce 8.5 on PHP 8.1.
+- Tested with WordPress 7.2 and WooCommerce 11.4 on PHP 8.3 and 7.4, and with WordPress 6.5 and WooCommerce 8.5 on PHP 8.1.
 
 ## Changelog
+
+**2.2.0**: The gift now needs another product in the cart, unless **Gift without a purchase** is checked on the coupon. New Free gift column in the coupon list, with warnings when a gift can't be given. Fixed: "Order again" charged for the old gift; the gift counted towards its own coupon's rules; the block cart dropped a coupon without a message when the last unit was already in the cart; the `tagalong_remove_coupon_with_gift` filter had no effect.
 
 **2.1.1**: Tested with WordPress 7.2 and WooCommerce 11.4. Uses WooCommerce's current cart API to decide whether the coupon row shows "Free gift", instead of an older property kept only for backward compatibility.
 

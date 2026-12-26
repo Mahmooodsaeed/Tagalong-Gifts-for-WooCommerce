@@ -4,7 +4,7 @@ Tags: woocommerce, coupon, free gift, gift, promotion
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.1.1
+Stable tag: 2.2.0
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -23,6 +23,8 @@ Choose a **Free gift product** on any coupon. When a customer applies that coupo
 * **One gift per coupon.** The customer can't raise the gift's quantity. If they also buy the same product, those units stay paid and appear as a separate line.
 * **Coupon and gift stay together.** Remove one and the other goes too, including when WooCommerce drops the coupon because its rules are no longer met (for example, minimum spend).
 * **Refuses a coupon whose gift isn't available** (out of stock, deleted or not for sale), with a clear message.
+* **Comes with a purchase.** The gift needs another product in the cart, so nobody checks out with only the free item. You can turn this off for a coupon, for example to give away samples.
+* **Shows problems to you first.** The coupon list has a Free gift column, and warns you when a gift is out of stock, unpublished or has no price.
 * **Labelled everywhere:** "Free gift: with coupon freemug" in the cart, checkout, order emails, My Account and the order screen, plus a private order note.
 * **Works with the Cart and Checkout blocks and the classic cart and checkout.**
 * **Compatible with High-Performance Order Storage (HPOS).**
@@ -33,6 +35,7 @@ Choose a **Free gift product** on any coupon. When a customer applies that coupo
 
 * `tagalong_gift_coupon_map`: map coupon codes to product or variation IDs in code.
 * `tagalong_gift_product_id`: decide the gift for a coupon at runtime.
+* `tagalong_gift_needs_purchase`: decide in code whether the gift needs another product in the cart.
 * `tagalong_remove_coupon_with_gift`: return `false` to keep the coupon when the gift is removed.
 * `tagalong_free_price_html`: change the "Free" label in the classic cart.
 
@@ -56,6 +59,14 @@ A simple product, or one exact variation such as "Hoodie – Medium". Variable p
 
 Edit the gift product and set **Catalog visibility** to **Hidden**. It can still be given as a gift.
 
+= Can customers get the gift without buying anything? =
+
+Not by default. The coupon needs another product in the cart, and if the customer removes that product, the gift and the coupon go too. To give the gift away with no purchase, check **Gift without a purchase** on the coupon's General tab. To require a certain amount, use WooCommerce's own **Minimum spend**.
+
+= Does the gift count towards the coupon's own rules? =
+
+No. The gift is ignored when WooCommerce checks minimum spend, required products, excluded products and sale items. Only what the customer is buying counts.
+
 = Can a coupon give a discount as well as a gift? =
 
 Yes. Set the coupon's discount type and amount as usual, then also choose a free gift product.
@@ -74,7 +85,7 @@ The coupon is applied, but the gift isn't added automatically. Add the gift prod
 
 = What does it store, and what happens when I delete the plugin? =
 
-It stores the chosen gift on each coupon, a hidden marker on gift order lines, and a flag on orders that got a gift note. Deleting the plugin removes the coupon setting. Past orders keep their gift details.
+It stores the chosen gift and the "Gift without a purchase" setting on each coupon, a hidden marker on gift order lines, and a flag on orders that got a gift note. Deleting the plugin removes the coupon settings. Past orders keep their gift details.
 
 == Screenshots ==
 
@@ -84,6 +95,16 @@ It stores the chosen gift on each coupon, a hidden marker on gift order lines, a
 4. The order screen shows the gift line and the coupon that added it.
 
 == Changelog ==
+
+= 2.2.0 =
+* Changed: the gift now needs another product in the cart, so customers can't check out with only the free gift. To allow that for a coupon, check the new **Gift without a purchase** box.
+* New: Free gift column in the coupon list, and a warning on the coupon, when a gift is out of stock, unpublished, deleted or has no price.
+* New: `tagalong_gift_needs_purchase` filter.
+* Fixed: "Order again" added the old free gift to the cart at full price. The gift is now left out.
+* Fixed: the gift counted towards its own coupon's rules. A coupon that requires a product stayed valid because of the free one, and a coupon that excludes the gift or sale items disappeared without a message.
+* Fixed: when the last unit in stock was already in the cart, the block cart dropped the coupon without saying why. It now shows a message.
+* Fixed: the `tagalong_remove_coupon_with_gift` filter had no effect.
+* Fixed: `tagalong_gift_product_id` now runs on every lookup, so it can react to cart changes within the same request.
 
 = 2.1.1 =
 * Tested with WordPress 7.2 and WooCommerce 11.4.
@@ -101,6 +122,9 @@ It stores the chosen gift on each coupon, a hidden marker on gift order lines, a
 * Original code snippet.
 
 == Upgrade Notice ==
+
+= 2.2.0 =
+Fixes "Order again" charging for the free gift. Gifts now need another product in the cart. To give one away with no purchase, check "Gift without a purchase" on the coupon.
 
 = 2.1.1 =
 Tested with WordPress 7.2 and WooCommerce 11.4. No changes to your settings.

@@ -3,7 +3,7 @@
  * Plugin Name:          Tagalong Gifts for WooCommerce
  * Plugin URI:           https://github.com/Mahmooodsaeed/Tagalong-Gifts-for-WooCommerce
  * Description:          Give customers a free product when they apply a coupon. Choose the gift on the coupon screen.
- * Version:              2.1.1
+ * Version:              2.2.0
  * Author:               Mahmood Saeed
  * Author URI:           https://www.linkedin.com/in/mahmood-i-saeed
  * License:              MIT
@@ -20,7 +20,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'TAGALONG_GIFTS_VERSION', '2.1.1' );
+define( 'TAGALONG_GIFTS_VERSION', '2.2.0' );
 define( 'TAGALONG_GIFTS_FILE', __FILE__ );
 
 /**
@@ -33,14 +33,22 @@ define( 'TAGALONG_GIFTS_FILE', __FILE__ );
  *   apart from any paid units of the same product, and it survives page loads with the session.
  * - The line is always priced at 0 and locked to quantity 1, so it really is free.
  * - Coupon and gift are kept in sync in both directions: remove one and the other goes too.
+ * - The gift never counts towards its own coupon's rules, and by default it needs another product
+ *   in the cart.
  */
 final class Tagalong_Gifts {
 
 	/** Coupon meta key holding the gift product or variation ID. */
 	const META_KEY = '_tagalong_gift_product_id';
 
+	/** Coupon meta key: "yes" if the gift can be claimed with nothing else in the cart. */
+	const META_NO_PURCHASE = '_tagalong_gift_without_purchase';
+
 	/** Cart item key that marks a line as a gift. Value: the coupon code. */
 	const CART_KEY = 'tagalong_gift_for';
+
+	/** Cart item key that marks a gift copied from an old order by "Order again". Such lines are dropped. */
+	const OLD_GIFT_KEY = 'tagalong_old_gift';
 
 	/** Order line item meta key that marks a line as a gift. Value: the coupon code. */
 	const ITEM_META = '_tagalong_gift_coupon';
@@ -56,7 +64,7 @@ final class Tagalong_Gifts {
 	private $removing = false;
 
 	/**
-	 * Per-request cache of coupon code => gift product ID.
+	 * Per-request cache of coupon code => gift product ID, before the runtime filter.
 	 *
 	 * @var int[]
 	 */
@@ -67,15 +75,19 @@ final class Tagalong_Gifts {
 		// Settings on the coupon screen.
 		add_action( 'woocommerce_coupon_options', array( $this, 'render_coupon_field' ), 10, 2 );
 		add_action( 'woocommerce_coupon_options_save', array( $this, 'save_coupon_field' ), 10, 2 );
+		add_filter( 'manage_edit-shop_coupon_columns', array( $this, 'add_gift_column' ), 20 );
+		add_action( 'manage_shop_coupon_posts_custom_column', array( $this, 'render_gift_column' ), 10, 2 );
 		add_filter( 'plugin_action_links_' . plugin_basename( TAGALONG_GIFTS_FILE ), array( $this, 'action_links' ) );
 
 		// Coupon <-> gift.
-		add_filter( 'woocommerce_coupon_is_valid', array( $this, 'validate_coupon' ), 10, 2 );
+		add_filter( 'woocommerce_coupon_is_valid', array( $this, 'validate_coupon' ), 10, 3 );
+		add_filter( 'woocommerce_coupon_get_items_to_validate', array( $this, 'ignore_gifts_in_coupon_rules' ) );
 		add_action( 'woocommerce_applied_coupon', array( $this, 'on_coupon_applied' ) );
 		add_action( 'woocommerce_removed_coupon', array( $this, 'on_coupon_removed' ) );
 		add_action( 'woocommerce_cart_item_removed', array( $this, 'on_gift_removed' ), 10, 2 );
 		add_action( 'woocommerce_cart_item_restored', array( $this, 'on_gift_restored' ), 10, 2 );
 		add_action( 'woocommerce_before_calculate_totals', array( $this, 'sync_cart' ), 20 );
+		add_filter( 'woocommerce_order_again_cart_item_data', array( $this, 'mark_old_gift' ), 10, 2 );
 
 		// Cart display (classic cart and mini cart; the block cart reads the same item data).
 		add_filter( 'woocommerce_get_item_data', array( $this, 'cart_item_data' ), 10, 2 );
@@ -113,12 +125,28 @@ final class Tagalong_Gifts {
 		if ( '' === $code ) {
 			return 0;
 		}
-		if ( isset( $this->gift_ids[ $code ] ) ) {
-			return $this->gift_ids[ $code ];
+		if ( ! isset( $this->gift_ids[ $code ] ) ) {
+			$this->gift_ids[ $code ] = $this->configured_gift_id( $code, wc_get_coupon_id_by_code( $code ) );
 		}
 
-		$product_id = 0;
+		/**
+		 * Final say on which product a coupon gives away. Return 0 for no gift.
+		 * Runs on every lookup, so it can depend on what's in the cart.
+		 *
+		 * @param int    $product_id Product or variation ID.
+		 * @param string $code       Coupon code (lowercase).
+		 */
+		return absint( apply_filters( 'tagalong_gift_product_id', $this->gift_ids[ $code ], $code ) );
+	}
 
+	/**
+	 * The gift set up for a coupon, in code or on the coupon screen.
+	 *
+	 * @param string $code      Coupon code, already formatted.
+	 * @param int    $coupon_id Coupon ID, or 0.
+	 * @return int
+	 */
+	private function configured_gift_id( $code, $coupon_id ) {
 		/**
 		 * Map coupon codes to gift products in code instead of on the coupon screen.
 		 * Codes are matched case-insensitively. A code here wins over the coupon setting.
@@ -127,29 +155,30 @@ final class Tagalong_Gifts {
 		 */
 		$map = (array) apply_filters( 'tagalong_gift_coupon_map', array() );
 		foreach ( $map as $map_code => $map_id ) {
-			if ( wc_format_coupon_code( (string) $map_code ) === $code ) {
-				$product_id = absint( $map_id );
-				break;
+			if ( absint( $map_id ) && wc_format_coupon_code( (string) $map_code ) === $code ) {
+				return absint( $map_id );
 			}
 		}
+		return $coupon_id ? absint( get_post_meta( $coupon_id, self::META_KEY, true ) ) : 0;
+	}
 
-		if ( ! $product_id ) {
-			$coupon_id = wc_get_coupon_id_by_code( $code );
-			if ( $coupon_id ) {
-				$product_id = absint( get_post_meta( $coupon_id, self::META_KEY, true ) );
-			}
-		}
+	/**
+	 * Whether a coupon's gift needs another product in the cart. Yes, unless the coupon says otherwise.
+	 *
+	 * @param string $code Coupon code, already formatted.
+	 * @return bool
+	 */
+	private function needs_purchase( $code ) {
+		$coupon_id = wc_get_coupon_id_by_code( $code );
+		$needed    = ! $coupon_id || 'yes' !== get_post_meta( $coupon_id, self::META_NO_PURCHASE, true );
 
 		/**
-		 * Final say on which product a coupon gives away. Return 0 for no gift.
+		 * Whether the gift can only be claimed together with another product.
 		 *
-		 * @param int    $product_id Product or variation ID.
-		 * @param string $code       Coupon code (lowercase).
+		 * @param bool   $needed Another product is needed.
+		 * @param string $code   Coupon code (lowercase).
 		 */
-		$product_id = absint( apply_filters( 'tagalong_gift_product_id', $product_id, $code ) );
-
-		$this->gift_ids[ $code ] = $product_id;
-		return $product_id;
+		return (bool) apply_filters( 'tagalong_gift_needs_purchase', $needed, $code );
 	}
 
 	/**
@@ -173,6 +202,35 @@ final class Tagalong_Gifts {
 			return __( 'Sorry, the free gift for this coupon is out of stock right now.', 'tagalong-gifts-for-woocommerce' );
 		}
 		return '';
+	}
+
+	/**
+	 * What stops a gift from being given, as a short label for the store's staff, or an empty string.
+	 *
+	 * Separate from unavailable_reason() because WooCommerce lets staff buy unpublished products, so
+	 * is_purchasable() would hide that problem from the people who can fix it.
+	 *
+	 * @param WC_Product|false|null $product Product.
+	 * @return string
+	 */
+	private function gift_problem( $product ) {
+		if ( ! $product instanceof WC_Product ) {
+			return __( 'Deleted', 'tagalong-gifts-for-woocommerce' );
+		}
+		if ( ! self::is_giftable_type( $product ) ) {
+			return __( 'Needs options chosen', 'tagalong-gifts-for-woocommerce' );
+		}
+		$parent = $product->is_type( 'variation' ) ? wc_get_product( $product->get_parent_id() ) : $product;
+		if ( 'publish' !== $product->get_status() || ! $parent || 'publish' !== $parent->get_status() ) {
+			return __( 'Not published', 'tagalong-gifts-for-woocommerce' );
+		}
+		if ( '' === $product->get_price() ) {
+			return __( 'No price', 'tagalong-gifts-for-woocommerce' );
+		}
+		if ( ! $product->is_in_stock() ) {
+			return __( 'Out of stock', 'tagalong-gifts-for-woocommerce' );
+		}
+		return $product->is_purchasable() ? '' : __( 'Not for sale', 'tagalong-gifts-for-woocommerce' );
 	}
 
 	/**
@@ -204,7 +262,7 @@ final class Tagalong_Gifts {
 	*/
 
 	/**
-	 * "Free gift product" field in the coupon's General tab.
+	 * "Free gift product" and "Gift without a purchase" fields in the coupon's General tab.
 	 *
 	 * @param int       $coupon_id Coupon ID.
 	 * @param WC_Coupon $coupon    Coupon.
@@ -212,6 +270,7 @@ final class Tagalong_Gifts {
 	public function render_coupon_field( $coupon_id, $coupon = null ) {
 		$product_id = absint( get_post_meta( $coupon_id, self::META_KEY, true ) );
 		$product    = $product_id ? wc_get_product( $product_id ) : null;
+		$problem    = $product_id ? $this->gift_problem( $product ) : '';
 		?>
 		<p class="form-field">
 			<label for="tagalong_gift_product_id"><?php esc_html_e( 'Free gift product', 'tagalong-gifts-for-woocommerce' ); ?></label>
@@ -230,12 +289,28 @@ final class Tagalong_Gifts {
 				<?php endif; ?>
 			</select>
 			<?php echo wc_help_tip( __( 'When a customer applies this coupon, one of this product is added to their cart for free. Removing the gift also removes the coupon. Choose a simple product or a specific variation.', 'tagalong-gifts-for-woocommerce' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wc_help_tip() escapes. ?>
+			<?php if ( $problem ) : ?>
+				<span class="description tagalong-gift-problem" style="display: block; clear: both; margin: 0; color: #b32d2e;">
+					<?php
+					/* translators: %s: problem, for example "Out of stock" */
+					echo esc_html( sprintf( __( 'Customers can\'t use this coupon right now. Free gift: %s.', 'tagalong-gifts-for-woocommerce' ), $problem ) );
+					?>
+				</span>
+			<?php endif; ?>
 		</p>
 		<?php
+		woocommerce_wp_checkbox(
+			array(
+				'id'          => 'tagalong_gift_without_purchase',
+				'label'       => __( 'Gift without a purchase', 'tagalong-gifts-for-woocommerce' ),
+				'description' => __( 'Check this box to let customers claim the free gift with nothing else in their cart.', 'tagalong-gifts-for-woocommerce' ),
+				'value'       => get_post_meta( $coupon_id, self::META_NO_PURCHASE, true ),
+			)
+		);
 	}
 
 	/**
-	 * Save the field.
+	 * Save the fields.
 	 *
 	 * @param int       $post_id Coupon ID.
 	 * @param WC_Coupon $coupon  Coupon.
@@ -245,6 +320,12 @@ final class Tagalong_Gifts {
 		$nonce = isset( $_POST['woocommerce_meta_nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['woocommerce_meta_nonce'] ) ) : '';
 		if ( ! wp_verify_nonce( $nonce, 'woocommerce_save_data' ) || ! current_user_can( 'edit_post', $post_id ) ) {
 			return;
+		}
+
+		if ( isset( $_POST['tagalong_gift_without_purchase'] ) ) {
+			update_post_meta( $post_id, self::META_NO_PURCHASE, 'yes' );
+		} else {
+			delete_post_meta( $post_id, self::META_NO_PURCHASE );
 		}
 
 		$product_id = isset( $_POST['tagalong_gift_product_id'] ) ? absint( wp_unslash( $_POST['tagalong_gift_product_id'] ) ) : 0;
@@ -261,6 +342,43 @@ final class Tagalong_Gifts {
 		}
 
 		update_post_meta( $post_id, self::META_KEY, $product_id );
+	}
+
+	/**
+	 * "Free gift" column in the coupon list, after the amount.
+	 *
+	 * @param string[] $columns Columns.
+	 * @return string[]
+	 */
+	public function add_gift_column( $columns ) {
+		$position = array_search( 'amount', array_keys( $columns ), true );
+		$position = false === $position ? count( $columns ) : $position + 1;
+		return array_slice( $columns, 0, $position, true )
+			+ array( 'tagalong_gift' => __( 'Free gift', 'tagalong-gifts-for-woocommerce' ) )
+			+ array_slice( $columns, $position, null, true );
+	}
+
+	/**
+	 * The gift's name, and what's wrong with it if customers can't get it.
+	 *
+	 * @param string $column    Column.
+	 * @param int    $coupon_id Coupon ID.
+	 */
+	public function render_gift_column( $column, $coupon_id ) {
+		if ( 'tagalong_gift' !== $column ) {
+			return;
+		}
+		$product_id = $this->configured_gift_id( wc_format_coupon_code( get_post_field( 'post_title', $coupon_id, 'raw' ) ), $coupon_id );
+		if ( ! $product_id ) {
+			echo '&ndash;';
+			return;
+		}
+		$product = wc_get_product( $product_id );
+		$problem = $this->gift_problem( $product );
+		echo esc_html( $product ? $product->get_name() : '#' . $product_id );
+		if ( $problem ) {
+			echo '<br><span style="color: #b32d2e;">' . esc_html( $problem ) . '</span>';
+		}
 	}
 
 	/**
@@ -286,12 +404,13 @@ final class Tagalong_Gifts {
 	/**
 	 * Refuse a gift coupon when its gift can't be given, with a clear message.
 	 *
-	 * @param bool      $valid  Whether the coupon is valid so far.
-	 * @param WC_Coupon $coupon Coupon.
+	 * @param bool              $valid     Whether the coupon is valid so far.
+	 * @param WC_Coupon         $coupon    Coupon.
+	 * @param WC_Discounts|null $discounts What the coupon is being checked against: a cart, or an order in the admin.
 	 * @return bool
 	 * @throws Exception When the gift is unavailable. WooCommerce shows the message to the customer.
 	 */
-	public function validate_coupon( $valid, $coupon ) {
+	public function validate_coupon( $valid, $coupon, $discounts = null ) {
 		if ( ! $valid || ! $coupon instanceof WC_Coupon ) {
 			return $valid;
 		}
@@ -299,11 +418,60 @@ final class Tagalong_Gifts {
 		if ( ! $gift_id ) {
 			return $valid;
 		}
-		$reason = $this->unavailable_reason( wc_get_product( $gift_id ) );
+		$product = wc_get_product( $gift_id );
+		$reason  = $this->unavailable_reason( $product );
+		$object  = $discounts instanceof WC_Discounts ? $discounts->get_object() : null;
+		if ( '' === $reason && $object instanceof WC_Cart ) {
+			$reason = $this->refused_by_cart( $object, wc_format_coupon_code( $coupon->get_code() ), $product );
+		}
 		if ( '' !== $reason ) {
 			throw new Exception( esc_html( $reason ) );
 		}
 		return $valid;
+	}
+
+	/**
+	 * Why this cart can't take the gift of a coupon that's being applied: a customer-facing reason,
+	 * or an empty string if it can. Once the coupon is applied, sync_cart() takes over.
+	 *
+	 * @param WC_Cart    $cart    Cart.
+	 * @param string     $code    Coupon code.
+	 * @param WC_Product $product Gift.
+	 * @return string
+	 */
+	private function refused_by_cart( WC_Cart $cart, $code, WC_Product $product ) {
+		if ( $cart->has_discount( $code ) ) {
+			return '';
+		}
+		if ( ! $this->has_other_items( $cart ) && $this->needs_purchase( $code ) ) {
+			return __( 'Please add a product to your cart first. The free gift for this coupon comes with a purchase.', 'tagalong-gifts-for-woocommerce' );
+		}
+
+		// The gift needs one more unit than the cart already holds, unless "Undo" just put the gift itself back.
+		$in_cart = $cart->get_cart_item_quantities();
+		$held    = isset( $in_cart[ $product->get_stock_managed_by_id() ] ) ? $in_cart[ $product->get_stock_managed_by_id() ] : 0;
+		if ( ! $this->find_gift_keys( $cart, $code ) && ! $product->has_enough_stock( $held + 1 ) ) {
+			return __( 'Sorry, the free gift for this coupon is out of stock. The last one is already in your cart.', 'tagalong-gifts-for-woocommerce' );
+		}
+		return '';
+	}
+
+	/**
+	 * Leave gifts out when WooCommerce checks a coupon's rules against the cart. Otherwise a gift could
+	 * keep its own coupon valid (the coupon requires a mug, and the free mug counts), or make it invalid
+	 * (the gift is on sale and the coupon excludes sale items). A gift costs nothing, so there's no
+	 * discount to lose.
+	 *
+	 * @param stdClass[] $items Items being checked. For a cart, `object` is the cart item array.
+	 * @return stdClass[]
+	 */
+	public function ignore_gifts_in_coupon_rules( $items ) {
+		return array_filter(
+			$items,
+			static function ( $item ) {
+				return ! isset( $item->object ) || ! is_array( $item->object ) || empty( $item->object[ self::CART_KEY ] );
+			}
+		);
 	}
 
 	/**
@@ -318,7 +486,8 @@ final class Tagalong_Gifts {
 			return;
 		}
 
-		$key = $this->add_gift( $cart, $code );
+		$notices = wc_get_notices();
+		$key     = $this->add_gift( $cart, $code );
 		if ( $key ) {
 			$this->notice(
 				sprintf(
@@ -333,6 +502,9 @@ final class Tagalong_Gifts {
 
 		// The gift couldn't be added (add_to_cart() has already said why), so the coupon goes too.
 		$cart->remove_coupon( $code );
+		if ( $this->is_store_api_request() ) {
+			wc_set_notices( $notices ); // Same reason as in notice().
+		}
 	}
 
 	/**
@@ -358,14 +530,7 @@ final class Tagalong_Gifts {
 			return;
 		}
 		$code = $cart->removed_cart_contents[ $key ][ self::CART_KEY ];
-
-		/**
-		 * Whether removing a gift also removes its coupon. Default true.
-		 *
-		 * @param bool   $remove Remove the coupon.
-		 * @param string $code   Coupon code.
-		 */
-		if ( ! apply_filters( 'tagalong_remove_coupon_with_gift', true, $code ) ) {
+		if ( ! $this->removes_coupon_with_gift( $code ) ) {
 			return;
 		}
 		if ( $cart->has_discount( $code ) && ! $this->find_gift_keys( $cart, $code ) ) {
@@ -379,6 +544,22 @@ final class Tagalong_Gifts {
 				'notice'
 			);
 		}
+	}
+
+	/**
+	 * Whether a coupon goes when its gift is removed.
+	 *
+	 * @param string $code Coupon code.
+	 * @return bool
+	 */
+	private function removes_coupon_with_gift( $code ) {
+		/**
+		 * Whether removing a gift also removes its coupon. Default true.
+		 *
+		 * @param bool   $remove Remove the coupon.
+		 * @param string $code   Coupon code.
+		 */
+		return (bool) apply_filters( 'tagalong_remove_coupon_with_gift', true, $code );
 	}
 
 	/**
@@ -400,8 +581,25 @@ final class Tagalong_Gifts {
 	}
 
 	/**
-	 * Runs before every total calculation. Keeps each gift free and at quantity 1, and fixes any
-	 * mismatch that got past the other hooks (for example, all coupons cleared at once).
+	 * "Order again" copies every line of an old order into the cart at today's price, gifts included.
+	 * Mark those, so sync_cart() drops them instead of charging for them. Skipping them here would make
+	 * WooCommerce tell the customer that an item is unavailable.
+	 *
+	 * @param array         $data Cart item data.
+	 * @param WC_Order_Item $item Item of the old order.
+	 * @return array
+	 */
+	public function mark_old_gift( $data, $item ) {
+		if ( $item->get_meta( self::ITEM_META ) ) {
+			$data[ self::OLD_GIFT_KEY ] = true;
+		}
+		return $data;
+	}
+
+	/**
+	 * Runs before every total calculation. Keeps each gift free and at quantity 1, drops the gift when
+	 * it's the only thing left in the cart, and fixes any mismatch that got past the other hooks (for
+	 * example, all coupons cleared at once).
 	 *
 	 * @param WC_Cart $cart Cart.
 	 */
@@ -411,28 +609,63 @@ final class Tagalong_Gifts {
 		}
 
 		$applied = array_map( 'wc_format_coupon_code', $cart->get_applied_coupons() );
+		$given   = array();
 
 		foreach ( $cart->get_cart() as $key => $item ) {
-			if ( empty( $item[ self::CART_KEY ] ) ) {
-				continue;
-			}
-			if ( ! in_array( $item[ self::CART_KEY ], $applied, true ) ) {
-				// Coupon is gone, so the gift goes.
+			if ( ! empty( $item[ self::OLD_GIFT_KEY ] ) ) {
 				$this->remove_line( $cart, $key );
 				continue;
 			}
+			if ( empty( $item[ self::CART_KEY ] ) ) {
+				continue;
+			}
+			$code = $item[ self::CART_KEY ];
+			if ( ! in_array( $code, $applied, true ) || isset( $given[ $code ] ) ) {
+				// Coupon is gone, so the gift goes. Or it's a second gift for one coupon, from two carts merged at login.
+				$this->remove_line( $cart, $key );
+				continue;
+			}
+			$given[ $code ] = true;
 			if ( 1 !== (int) $item['quantity'] ) {
 				$cart->cart_contents[ $key ]['quantity'] = 1;
 			}
 			$cart->cart_contents[ $key ]['data']->set_price( 0 );
 		}
 
-		// A gift coupon without its gift (the gift was removed some other way) is removed as well.
+		$only_gifts = ! $this->has_other_items( $cart );
 		foreach ( $applied as $code ) {
-			if ( $this->gift_id_for( $code ) && ! $this->find_gift_keys( $cart, $code ) ) {
+			if ( isset( $given[ $code ] ) ) {
+				if ( $only_gifts && $this->needs_purchase( $code ) ) {
+					$cart->remove_coupon( $code );
+					$this->notice(
+						sprintf(
+							/* translators: %s: coupon code */
+							__( 'The free gift and coupon "%s" were removed, because the gift comes with a purchase. Add a product to your cart, then apply the coupon again.', 'tagalong-gifts-for-woocommerce' ),
+							esc_html( $code )
+						),
+						'notice'
+					);
+				}
+			} elseif ( $this->gift_id_for( $code ) && $this->removes_coupon_with_gift( $code ) ) {
+				// A gift coupon without its gift (the gift was removed some other way) is removed as well.
 				$cart->remove_coupon( $code );
 			}
 		}
+	}
+
+	/**
+	 * Whether the cart holds anything besides gifts.
+	 *
+	 * @param WC_Cart $cart Cart.
+	 * @return bool
+	 */
+	private function has_other_items( WC_Cart $cart ) {
+		foreach ( $cart->get_cart() as $item ) {
+			if ( empty( $item[ self::CART_KEY ] ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -443,10 +676,18 @@ final class Tagalong_Gifts {
 	 * @param string $type    success or notice.
 	 */
 	private function notice( $message, $type ) {
-		if ( method_exists( WC(), 'is_store_api_request' ) && WC()->is_store_api_request() ) {
-			return;
+		if ( ! $this->is_store_api_request() ) {
+			wc_add_notice( $message, $type );
 		}
-		wc_add_notice( $message, $type );
+	}
+
+	/**
+	 * Whether this is a request from the block cart or block checkout.
+	 *
+	 * @return bool
+	 */
+	private function is_store_api_request() {
+		return method_exists( WC(), 'is_store_api_request' ) && WC()->is_store_api_request();
 	}
 
 	/**

@@ -170,6 +170,89 @@ describe('Block cart (Store API)', () => {
     await s.dispose();
   });
 
+  test('the last unit in stock cannot be both bought and given away', async () => {
+    const s = await Shopper.create();
+    await s.add(ids.last);
+    const r = await s.apply('lastposter');
+    assert.equal(r.status, 400, 'refused with an error, not silently dropped');
+    assert.match(r.body.message, /last one is already in your cart/i);
+    const cart = await s.cart();
+    assert.deepEqual(codes(cart), []);
+    assert.equal(total(cart), 9);
+    await s.dispose();
+  });
+
+  test('the gift needs another product in the cart', async () => {
+    const s = await Shopper.create();
+    const refused = await s.apply('freemug');
+    assert.equal(refused.status, 400, 'refused on an empty cart');
+    assert.match(refused.body.message, /comes with a purchase/i);
+
+    const shirtKey = (await s.add(ids.shirt)).body.items[0].key;
+    assert.equal(gifts((await s.apply('freemug')).body).length, 1);
+    const cart = (await s.remove(shirtKey)).body;
+    assert.deepEqual(cart.items, [], 'the gift does not stay behind on its own');
+    assert.deepEqual(codes(cart), []);
+    await s.dispose();
+  });
+
+  test('a coupon set to "Gift without a purchase" works on an empty cart', async () => {
+    const s = await Shopper.create();
+    const r = await s.apply('freesample');
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(gifts(r.body).length, 1);
+    assert.equal(total(r.body), 0);
+    await s.dispose();
+  });
+
+  test('two gift coupons do not count as a purchase for each other', async () => {
+    const s = await Shopper.create();
+    const shirtKey = (await s.add(ids.shirt)).body.items[0].key;
+    await s.apply('freemug');
+    assert.equal(gifts((await s.apply('hoodiegift')).body).length, 2);
+    const cart = (await s.remove(shirtKey)).body;
+    assert.deepEqual([cart.items.length, codes(cart).length], [0, 0]);
+    await s.dispose();
+  });
+
+  test('the gift does not break its own coupon: excluded product, excluded sale items', async () => {
+    for (const [code, expected] of [['excluded', 15], ['nosale', 20]]) {
+      const s = await Shopper.create();
+      await s.add(ids.shirt);
+      const r = await s.apply(code);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      const cart = await s.cart();
+      assert.deepEqual(codes(cart), [code]);
+      assert.equal(gifts(cart).length, 1);
+      assert.equal(total(cart), expected);
+      await s.dispose();
+    }
+  });
+
+  test('the gift does not satisfy its own coupon: a required product must be paid for', async () => {
+    const s = await Shopper.create();
+    const mugKey = (await s.add(ids.mug)).body.items[0].key;
+    await s.add(ids.shirt);
+    assert.equal(gifts((await s.apply('buymug')).body).length, 1);
+    await s.remove(mugKey);
+    const cart = await s.cart();
+    assert.equal(gifts(cart).length, 0);
+    assert.deepEqual(codes(cart), []);
+    assert.equal(total(cart), 20);
+    await s.dispose();
+  });
+
+  test('tagalong_remove_coupon_with_gift can keep the coupon when the gift is removed', async () => {
+    const s = await Shopper.create();
+    await s.add(ids.shirt);
+    const [gift] = gifts((await s.apply('keepcoupon')).body);
+    await s.remove(gift.key);
+    const cart = await s.cart();
+    assert.deepEqual(codes(cart), ['keepcoupon']);
+    assert.equal(gifts(cart).length, 0);
+    await s.dispose();
+  });
+
   test('a variation can be the gift', async () => {
     const s = await Shopper.create();
     await s.add(ids.shirt);
@@ -221,9 +304,11 @@ describe('Block cart (Store API)', () => {
     await s.dispose();
   });
 
-  test('no leftover "gift added" notice appears later on a classic page', async () => {
+  test('no leftover notice appears later on a classic page', async () => {
     const s = await Shopper.create();
     await s.add(ids.shirt);
+    await s.add(ids.last);
+    await s.apply('lastposter');
     await s.apply('freemug');
     // Hand the Store API session cookie to a browser and open a classic page.
     const state = await s.ctx.storageState();
@@ -232,7 +317,7 @@ describe('Block cart (Store API)', () => {
     page.setDefaultTimeout(90_000);
     await page.goto(`${server.url}/classic-cart/`);
     await page.locator('tr.cart_item', { hasText: 'Coffee Mug' }).waitFor();
-    assert.doesNotMatch(await page.locator('body').innerText(), /Your free gift has been added/);
+    assert.doesNotMatch(await page.locator('body').innerText(), /Your free gift has been added|cannot add that amount/);
     await ctx.close();
     await s.dispose();
   });
@@ -314,6 +399,16 @@ describe('Classic cart and checkout (browser)', () => {
     await page.waitForSelector('.cart-discount', { state: 'detached' });
     await page.reload();
     assert.equal(await giftRow(page).count(), 0);
+    await page.close();
+  });
+
+  test('removing the last paid product removes the gift, with a message', async () => {
+    const page = await newPage();
+    await cartWithCoupon(page);
+    await page.locator('tr.cart_item', { hasText: 'Classic T-Shirt' }).locator('a.remove').click();
+    await page.locator('.woocommerce-message, .woocommerce-info, .wc-block-components-notice-banner')
+      .filter({ hasText: 'the gift comes with a purchase' }).waitFor();
+    assert.equal(await page.locator('tr.cart_item').count(), 0);
     await page.close();
   });
 
@@ -414,6 +509,48 @@ describe('Admin', () => {
     await page.waitForLoadState('load');
     assert.match(await page.locator('#woocommerce_errors').innerText(), /free gift was not saved/i);
     assert.equal(await page.locator('#tagalong_gift_product_id').inputValue(), String(ids.cap), 'previous gift kept');
+  });
+
+  test('"Gift without a purchase" saves, on and off', async () => {
+    await editCoupon(ids.coupons.hoodiegift);
+    const box = page.locator('#tagalong_gift_without_purchase');
+    for (const on of [true, false]) {
+      await box.setChecked(on);
+      await page.click('#publish');
+      await page.waitForSelector('#message');
+      assert.equal(await box.isChecked(), on);
+      assert.equal(await page.locator('#tagalong_gift_product_id').inputValue(), String(ids.hoodieM), 'gift kept');
+    }
+  });
+
+  test('the coupon screen warns about a gift customers cannot get', async () => {
+    const warning = page.locator('.tagalong-gift-problem');
+    await editCoupon(ids.coupons.draftgift);
+    assert.match(await warning.innerText(), /Not published/);
+    await editCoupon(ids.coupons.freemug);
+    assert.equal(await warning.count(), 0, 'no warning for a healthy gift');
+  });
+
+  test('the coupon list shows each gift and its problems', async () => {
+    await page.goto(`${server.url}/wp-admin/edit.php?post_type=shop_coupon`);
+    const cell = (code) => page.locator('#the-list tr', { has: page.getByRole('link', { name: code, exact: true }) }).locator('td.tagalong_gift').innerText();
+    assert.equal((await cell('freemug')).trim(), 'Coffee Mug');
+    assert.match(await cell('soldout'), /Sold Out Cap\s+Out of stock/);
+    assert.match(await cell('draftgift'), /Draft Badge\s+Not published/);
+    assert.equal((await cell('codegift')).trim(), 'Coffee Mug', 'gifts set in code are shown too');
+    assert.equal((await cell('tenoff')).trim(), '–');
+  });
+
+  test('"Order again" does not charge for the old gift', async () => {
+    const oldOrder = await (await page.request.post(`${server.url}/wp-json/tagalong-test/v1/old-order`)).json();
+    await page.goto(`${server.url}/my-account/view-order/${oldOrder}/`);
+    await page.locator('a', { hasText: 'Order again' }).click();
+    await page.waitForLoadState('load');
+    await page.goto(`${server.url}/classic-cart/`);
+    await page.locator('tr.cart_item', { hasText: 'Classic T-Shirt' }).waitFor();
+    assert.equal(await page.locator('tr.cart_item').count(), 1);
+    assert.match(await page.locator('.order-total').innerText(), /\$20\.00/);
+    assert.doesNotMatch(await page.locator('body').innerText(), /currently unavailable/);
   });
 
   test('order screen shows a readable gift line, not the raw marker', async () => {
