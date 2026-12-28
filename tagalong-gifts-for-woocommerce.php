@@ -50,6 +50,15 @@ final class Tagalong_Gifts {
 	/** Cart item key that marks a gift copied from an old order by "Order again". Such lines are dropped. */
 	const OLD_GIFT_KEY = 'tagalong_old_gift';
 
+	/** Link parameter that applies a gift coupon, for example `?apply_coupon=freemug`. */
+	const LINK_ARG = 'apply_coupon';
+
+	/** Session key for a coupon from a link that's waiting for the cart to qualify. */
+	const SAVED_KEY = 'tagalong_saved_coupon';
+
+	/** Error code for "the gift comes with a purchase". WooCommerce's own coupon errors use 100 to 201. */
+	const ERROR_NEEDS_PURCHASE = 4381;
+
 	/** Order line item meta key that marks a line as a gift. Value: the coupon code. */
 	const ITEM_META = '_tagalong_gift_coupon';
 
@@ -88,6 +97,10 @@ final class Tagalong_Gifts {
 		add_action( 'woocommerce_cart_item_restored', array( $this, 'on_gift_restored' ), 10, 2 );
 		add_action( 'woocommerce_before_calculate_totals', array( $this, 'sync_cart' ), 20 );
 		add_filter( 'woocommerce_order_again_cart_item_data', array( $this, 'mark_old_gift' ), 10, 2 );
+
+		// Coupon links. Before WooCommerce's own "add-to-cart" links (priority 20), so one link can do both.
+		add_action( 'wp_loaded', array( $this, 'open_coupon_link' ), 15 );
+		add_action( 'woocommerce_after_calculate_totals', array( $this, 'apply_saved_coupon' ), 20 );
 
 		// Cart display (classic cart and mini cart; the block cart reads the same item data).
 		add_action( 'wp_enqueue_scripts', array( $this, 'add_label_style' ) );
@@ -263,7 +276,7 @@ final class Tagalong_Gifts {
 	*/
 
 	/**
-	 * "Free gift product" and "Gift without a purchase" fields in the coupon's General tab.
+	 * "Free gift product", "Gift without a purchase" and "Coupon link" in the coupon's General tab.
 	 *
 	 * @param int       $coupon_id Coupon ID.
 	 * @param WC_Coupon $coupon    Coupon.
@@ -308,6 +321,22 @@ final class Tagalong_Gifts {
 				'value'       => get_post_meta( $coupon_id, self::META_NO_PURCHASE, true ),
 			)
 		);
+		if ( $coupon instanceof WC_Coupon && 'publish' === get_post_status( $coupon_id ) && $this->configured_gift_id( $coupon->get_code(), $coupon_id ) ) {
+			woocommerce_wp_text_input(
+				array(
+					'id'                => 'tagalong_coupon_link',
+					'label'             => __( 'Coupon link', 'tagalong-gifts-for-woocommerce' ),
+					'description'       => __( 'Share this link in emails or on social media. It applies the coupon for the customer. If their cart is empty, the gift is added as soon as they add a product.', 'tagalong-gifts-for-woocommerce' ),
+					'desc_tip'          => true,
+					'style'             => 'width: 80%;',
+					'value'             => add_query_arg( self::LINK_ARG, rawurlencode( $coupon->get_code() ), wc_get_page_permalink( 'shop' ) ),
+					'custom_attributes' => array(
+						'readonly' => 'readonly',
+						'onfocus'  => 'this.select()',
+					),
+				)
+			);
+		}
 	}
 
 	/**
@@ -422,8 +451,16 @@ final class Tagalong_Gifts {
 		$product = wc_get_product( $gift_id );
 		$reason  = $this->unavailable_reason( $product );
 		$object  = $discounts instanceof WC_Discounts ? $discounts->get_object() : null;
-		if ( '' === $reason && $object instanceof WC_Cart ) {
-			$reason = $this->refused_by_cart( $object, wc_format_coupon_code( $coupon->get_code() ), $product );
+		$code    = wc_format_coupon_code( $coupon->get_code() );
+
+		// Checks against the cart, only while the coupon is being applied. After that, sync_cart() takes over.
+		if ( '' === $reason && $object instanceof WC_Cart && ! $object->has_discount( $code ) ) {
+			if ( ! $this->has_other_items( $object ) && $this->needs_purchase( $code ) ) {
+				throw new Exception( esc_html__( 'Please add a product to your cart first. The free gift for this coupon comes with a purchase.', 'tagalong-gifts-for-woocommerce' ), (int) self::ERROR_NEEDS_PURCHASE );
+			}
+			if ( ! $this->has_stock_left( $object, $code, $product ) ) {
+				$reason = __( 'Sorry, the free gift for this coupon is out of stock. The last one is already in your cart.', 'tagalong-gifts-for-woocommerce' );
+			}
 		}
 		if ( '' !== $reason ) {
 			throw new Exception( esc_html( $reason ) );
@@ -432,29 +469,20 @@ final class Tagalong_Gifts {
 	}
 
 	/**
-	 * Why this cart can't take the gift of a coupon that's being applied: a customer-facing reason,
-	 * or an empty string if it can. Once the coupon is applied, sync_cart() takes over.
+	 * Whether there's a unit of the gift left on top of what the cart already holds.
 	 *
 	 * @param WC_Cart    $cart    Cart.
 	 * @param string     $code    Coupon code.
 	 * @param WC_Product $product Gift.
-	 * @return string
+	 * @return bool
 	 */
-	private function refused_by_cart( WC_Cart $cart, $code, WC_Product $product ) {
-		if ( $cart->has_discount( $code ) ) {
-			return '';
+	private function has_stock_left( WC_Cart $cart, $code, WC_Product $product ) {
+		if ( $this->find_gift_keys( $cart, $code ) ) {
+			return true; // "Undo" just put the gift itself back.
 		}
-		if ( ! $this->has_other_items( $cart ) && $this->needs_purchase( $code ) ) {
-			return __( 'Please add a product to your cart first. The free gift for this coupon comes with a purchase.', 'tagalong-gifts-for-woocommerce' );
-		}
-
-		// The gift needs one more unit than the cart already holds, unless "Undo" just put the gift itself back.
 		$in_cart = $cart->get_cart_item_quantities();
 		$held    = isset( $in_cart[ $product->get_stock_managed_by_id() ] ) ? $in_cart[ $product->get_stock_managed_by_id() ] : 0;
-		if ( ! $this->find_gift_keys( $cart, $code ) && ! $product->has_enough_stock( $held + 1 ) ) {
-			return __( 'Sorry, the free gift for this coupon is out of stock. The last one is already in your cart.', 'tagalong-gifts-for-woocommerce' );
-		}
-		return '';
+		return $product->has_enough_stock( $held + 1 );
 	}
 
 	/**
@@ -756,6 +784,115 @@ final class Tagalong_Gifts {
 			}
 		}
 		return $keys;
+	}
+
+	/*
+	|--------------------------------------------------------------------------
+	| Coupon links
+	|--------------------------------------------------------------------------
+	*/
+
+	/**
+	 * `?apply_coupon=CODE` on any page of the store: apply a gift coupon, or save it until the cart
+	 * qualifies. Codes without a gift are left alone, in case another plugin uses the same parameter.
+	 */
+	public function open_coupon_link() {
+		// No nonce: a link in an email can't have one, and all it can do is put a public coupon in the visitor's own cart.
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended
+		$cart = WC()->cart;
+		if ( is_admin() || ! $cart || ! WC()->session || ! wc_coupons_enabled() || empty( $_GET[ self::LINK_ARG ] ) || ! is_string( $_GET[ self::LINK_ARG ] ) ) {
+			return;
+		}
+		$code = wc_format_coupon_code( wp_unslash( $_GET[ self::LINK_ARG ] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- wc_format_coupon_code() sanitizes.
+		if ( ! $this->gift_id_for( $code ) ) {
+			return;
+		}
+
+		WC()->session->set_customer_session_cookie( true ); // Visitors with an empty cart don't have a session yet.
+		if ( isset( $_GET['add-to-cart'] ) ) {
+			WC()->session->set( self::SAVED_KEY, $code ); // WooCommerce adds the product next, and that applies the coupon.
+			return;
+		}
+		// phpcs:enable
+		if ( ! $cart->has_discount( $code ) ) {
+			$this->apply_or_save( $cart, $code );
+		}
+		nocache_headers();
+		wp_safe_redirect( remove_query_arg( self::LINK_ARG ) );
+		exit;
+	}
+
+	/**
+	 * Apply a coupon from a link. If the only problem is that the cart doesn't qualify yet, save it.
+	 *
+	 * @param WC_Cart $cart Cart.
+	 * @param string  $code Coupon code.
+	 */
+	private function apply_or_save( WC_Cart $cart, $code ) {
+		$error       = 0;
+		$catch_error = static function ( $message, $error_code ) use ( &$error ) {
+			$error = (int) $error_code;
+			return $message;
+		};
+		$notices     = wc_get_notices();
+		add_filter( 'woocommerce_coupon_error', $catch_error, 10, 2 );
+		$applied = $cart->apply_coupon( $code );
+		remove_filter( 'woocommerce_coupon_error', $catch_error );
+
+		if ( $applied ) {
+			return;
+		}
+		if ( self::ERROR_NEEDS_PURCHASE === $error ) {
+			wc_set_notices( $notices ); // The message below says it better than the error.
+			/* translators: %s: coupon code */
+			$message = __( 'Coupon "%s" is saved. Add a product to your cart and you\'ll get your free gift.', 'tagalong-gifts-for-woocommerce' );
+		} elseif ( in_array(
+			$error,
+			array(
+				WC_Coupon::E_WC_COUPON_MIN_SPEND_LIMIT_NOT_MET,
+				WC_Coupon::E_WC_COUPON_MAX_SPEND_LIMIT_MET,
+				WC_Coupon::E_WC_COUPON_NOT_APPLICABLE,
+				WC_Coupon::E_WC_COUPON_NOT_VALID_SALE_ITEMS,
+				WC_Coupon::E_WC_COUPON_EXCLUDED_PRODUCTS,
+				WC_Coupon::E_WC_COUPON_EXCLUDED_CATEGORIES,
+			),
+			true
+		) ) {
+			/* translators: %s: coupon code */
+			$message = __( 'Coupon "%s" is saved. You\'ll get your free gift as soon as your cart qualifies.', 'tagalong-gifts-for-woocommerce' );
+		} else {
+			return; // Expired, used up, or the gift is gone. WooCommerce has shown the reason.
+		}
+		WC()->session->set( self::SAVED_KEY, $code );
+		wc_add_notice( sprintf( $message, esc_html( $code ) ), 'notice' );
+	}
+
+	/**
+	 * Try a saved coupon again whenever the cart changes. Silent until it works.
+	 *
+	 * @param WC_Cart $cart Cart.
+	 */
+	public function apply_saved_coupon( $cart ) {
+		if ( $this->removing || WC()->cart !== $cart || ! WC()->session ) {
+			return;
+		}
+		$code = WC()->session->get( self::SAVED_KEY );
+		if ( ! $code ) {
+			return;
+		}
+		WC()->session->set( self::SAVED_KEY, null ); // Applying the coupon calculates the totals again.
+		if ( $cart->has_discount( $code ) ) {
+			return;
+		}
+		$notices = wc_get_notices();
+		$cart->apply_coupon( $code );
+		$applied = $cart->has_discount( $code );
+		if ( ! $applied ) {
+			WC()->session->set( self::SAVED_KEY, $code );
+		}
+		if ( ! $applied || $this->is_store_api_request() ) {
+			wc_set_notices( $notices );
+		}
 	}
 
 	/*

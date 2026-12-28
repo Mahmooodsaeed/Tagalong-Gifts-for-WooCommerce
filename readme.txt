@@ -24,6 +24,7 @@ Choose a **Free gift product** on any coupon. When a customer applies that coupo
 * **Coupon and gift stay together.** Remove one and the other goes too, including when WooCommerce drops the coupon because its rules are no longer met (for example, minimum spend).
 * **Refuses a coupon whose gift isn't available** (out of stock, deleted or not for sale), with a clear message.
 * **Comes with a purchase.** The gift needs another product in the cart, so nobody checks out with only the free item. You can turn this off for a coupon, for example to give away samples.
+* **Coupon links.** Copy a link from the coupon and share it in emails or on social media. Customers don't have to type the code, and if their cart is empty, the gift is added with their first product.
 * **Shows problems to you first.** The coupon list has a Free gift column, and warns you when a gift is out of stock, unpublished or has no price.
 * **Labelled everywhere:** "Free gift: coupon freemug" in the cart, checkout, order emails, My Account and the order screen, plus a private order note.
 * **Works with the Cart and Checkout blocks and the classic cart and checkout.**
@@ -66,6 +67,10 @@ Not by default. The coupon needs another product in the cart, and if the custome
 = Does the gift count towards the coupon's own rules? =
 
 No. The gift is ignored when WooCommerce checks minimum spend, required products, excluded products and sale items. Only what the customer is buying counts.
+
+= How do I share a coupon as a link? =
+
+Open the coupon and copy the **Coupon link** on the General tab. It looks like `yourstore.com/shop/?apply_coupon=freemug`. You can add `?apply_coupon=freemug` to any page of your store, or `?add-to-cart=123&apply_coupon=freemug` to add a product and its gift with one link. If the cart doesn't qualify yet, the coupon is saved and applied as soon as it does. Links work for coupons that have a free gift.
 
 = Can a coupon give a discount as well as a gift? =
 

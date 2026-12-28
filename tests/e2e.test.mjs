@@ -10,7 +10,7 @@
 //   npm test
 //
 // `npm run screenshots` also saves the README screenshots into screenshots/.
-import { test, before, after, describe } from 'node:test';
+import { test, before, after, beforeEach, afterEach, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdirSync } from 'node:fs';
@@ -468,6 +468,112 @@ describe('Classic cart and checkout (browser)', () => {
 });
 
 // ---------------------------------------------------------------------------------------------
+describe('Coupon links', () => {
+  let page;
+  const notices = () => page.locator('.woocommerce-message, .woocommerce-info, .woocommerce-error, .wc-block-components-notice-banner').allInnerTexts().then((t) => t.join('\n'));
+  const open = (query) => page.goto(`${server.url}/classic-cart/?${query}`);
+  const add = (id, quantity = 1) => page.goto(`${server.url}/?add-to-cart=${id}&quantity=${quantity}`);
+  const cart = async () => {
+    const res = await page.request.get(`${server.url}/wp-json/wc/store/v1/cart`);
+    return res.json();
+  };
+  beforeEach(async () => { page = await newPage(); });
+  afterEach(() => page.close());
+
+  test('with a product in the cart, the gift is added straight away', async () => {
+    await add(ids.shirt);
+    await open('apply_coupon=FreeMug');
+    assert.match(await notices(), /Your free gift has been added/);
+    assert.doesNotMatch(page.url(), /apply_coupon/, 'reloading does not apply it again');
+    assert.equal(gifts(await cart()).length, 1);
+
+    await open('apply_coupon=freemug');
+    assert.doesNotMatch(await notices(), /already applied/, 'opening the link twice is not an error');
+    assert.equal(gifts(await cart()).length, 1);
+  });
+
+  test('with an empty cart, the gift is added with the first product', async () => {
+    await open('apply_coupon=freemug');
+    const text = await notices();
+    assert.match(text, /Coupon .freemug. is saved. Add a product to your cart/);
+    assert.doesNotMatch(text, /comes with a purchase/, 'one message, not an error as well');
+    await page.reload();
+    assert.doesNotMatch(await notices(), /freemug/, 'said once');
+    assert.deepEqual(codes(await cart()), []);
+
+    await add(ids.shirt);
+    const after = await cart();
+    assert.deepEqual(codes(after), ['freemug']);
+    assert.equal(gifts(after).length, 1);
+    assert.equal(total(after), 20);
+  });
+
+  test('the saved coupon also works from the block cart, without a leftover notice', async () => {
+    await open('apply_coupon=freemug');
+    const nonce = (await page.request.get(`${server.url}/wp-json/wc/store/v1/cart`)).headers().nonce;
+    const res = await page.request.post(`${server.url}/wp-json/wc/store/v1/cart/add-item`, { headers: { Nonce: nonce }, data: { id: ids.shirt, quantity: 1 } });
+    assert.equal(gifts(await res.json()).length, 1, 'the gift is in the response');
+    await open('');
+    assert.doesNotMatch(await notices(), /applied|added/);
+  });
+
+  test('a removed coupon does not come back', async () => {
+    await open('apply_coupon=freemug');
+    await add(ids.shirt);
+    await open('');
+    await page.locator('.woocommerce-remove-coupon').click();
+    await page.waitForSelector('.cart-discount', { state: 'detached' });
+    await add(ids.shirt);
+    assert.deepEqual(codes(await cart()), []);
+  });
+
+  test('a coupon with a minimum spend waits until the cart reaches it', async () => {
+    await add(ids.shirt);
+    await open('apply_coupon=spend50');
+    assert.match(await notices(), /minimum spend[\s\S]*Coupon .spend50. is saved/i);
+    await add(ids.shirt);
+    await open('');
+    assert.doesNotMatch(await notices(), /minimum spend/i, 'no error while it waits');
+    assert.equal(gifts(await cart()).length, 0);
+    await add(ids.shirt);
+    const after = await cart();
+    assert.deepEqual(codes(after), ['spend50']);
+    assert.equal(total(after), 60);
+  });
+
+  test('a coupon that can never work is refused once and not saved', async () => {
+    await add(ids.shirt);
+    await open('apply_coupon=expired');
+    const text = await notices();
+    assert.match(text, /expired/i);
+    assert.doesNotMatch(text, /is saved/);
+    await add(ids.shirt);
+    await open('');
+    assert.doesNotMatch(await notices(), /expired/i);
+  });
+
+  test('one link can add a product and its gift', async () => {
+    await page.goto(`${server.url}/?add-to-cart=${ids.shirt}&apply_coupon=freemug`);
+    const after = await cart();
+    assert.deepEqual(codes(after), ['freemug']);
+    assert.equal(after.items.length, 2);
+    assert.equal(total(after), 20);
+  });
+
+  test('a coupon without a gift, or an unknown code, is left alone', async () => {
+    await add(ids.shirt);
+    await open(''); // WooCommerce's own "added to your cart" message.
+    for (const code of ['tenoff', 'nosuchcode', '', '%3Cscript%3E']) {
+      await open(`apply_coupon=${code}`);
+      assert.match(page.url(), /apply_coupon/);
+      assert.equal(await notices(), '');
+    }
+    await open('apply_coupon[]=freemug');
+    assert.deepEqual(codes(await cart()), []);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
 describe('Admin', () => {
   let page;
   before(async () => {
@@ -532,6 +638,20 @@ describe('Admin', () => {
       assert.equal(await box.isChecked(), on);
       assert.equal(await page.locator('#tagalong_gift_product_id').inputValue(), String(ids.hoodieM), 'gift kept');
     }
+  });
+
+  test('the coupon screen shows a link that works, for gift coupons only', async () => {
+    const field = page.locator('#tagalong_coupon_link');
+    await editCoupon(ids.coupons.tenoff);
+    assert.equal(await field.count(), 0);
+    await editCoupon(ids.coupons.freemug);
+    const link = await field.inputValue();
+    assert.match(link, /\?apply_coupon=freemug$/);
+
+    const visitor = await newPage();
+    await visitor.goto(link);
+    assert.match(await visitor.locator('body').innerText(), /Coupon .freemug. is saved/, 'the message shows on the page the link opens');
+    await visitor.close();
   });
 
   test('the coupon screen warns about a gift customers cannot get', async () => {
