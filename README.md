@@ -105,7 +105,7 @@ add_filter( 'tagalong_gift_coupon_map', function ( $map ) {
 
 ## How it's built
 
-A single-file WordPress plugin ([`tagalong-gifts-for-woocommerce.php`](tagalong-gifts-for-woocommerce.php), about 950 lines with comments) that uses only WooCommerce's own hooks. It has no settings page, no database tables and no JavaScript. The only CSS is a few lines for the gift label, on the cart, checkout and account pages, and it takes its font and colors from the theme.
+A single-file WordPress plugin ([`tagalong-gifts-for-woocommerce.php`](tagalong-gifts-for-woocommerce.php), about 1,100 lines with comments) that uses only WooCommerce's own hooks. It has no settings page, no database tables and no JavaScript. The only CSS is a few lines for the gift label, on the cart, checkout and account pages, and it takes its font and colors from the theme.
 
 ### Highlights
 
@@ -225,6 +225,8 @@ Tagalong-Gifts-for-WooCommerce/
 - Tested with WordPress 7.2 and WooCommerce 11.4 on PHP 8.3 and 7.4, and with WordPress 6.5 and WooCommerce 8.5 on PHP 8.1.
 
 ## Changelog
+
+**2.3.0**: Coupon links: share a gift coupon as a link, which waits until the customer's cart qualifies. The label under a gift is shorter and shows the coupon code in a small tag.
 
 **2.2.0**: The gift now needs another product in the cart, unless **Gift without a purchase** is checked on the coupon. New Free gift column in the coupon list, with warnings when a gift can't be given. Fixed: "Order again" charged for the old gift; the gift counted towards its own coupon's rules; the block cart dropped a coupon without a message when the last unit was already in the cart; the `tagalong_remove_coupon_with_gift` filter had no effect.
 

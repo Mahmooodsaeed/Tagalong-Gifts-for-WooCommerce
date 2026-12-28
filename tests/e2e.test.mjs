@@ -595,6 +595,7 @@ describe('Admin', () => {
     assert.equal(await field.inputValue(), String(ids.mug));
     assert.match(await page.locator('.tagalong_gift_product_id_field, p.form-field:has(#tagalong_gift_product_id)').innerText(), /Coffee Mug/);
     if (SHOTS) {
+      await page.locator('#tagalong_coupon_link').evaluate((e) => { e.value = 'https://yourstore.com/shop/?apply_coupon=freemug'; });
       await page.locator('#woocommerce-coupon-data').screenshot({ path: path.join(shotDir, 'coupon-settings.png') });
     }
   });

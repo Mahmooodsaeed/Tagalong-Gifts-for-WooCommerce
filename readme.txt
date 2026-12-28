@@ -4,7 +4,7 @@ Tags: woocommerce, coupon, free gift, gift, promotion
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.2.0
+Stable tag: 2.3.0
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -96,10 +96,14 @@ It stores the chosen gift and the "Gift without a purchase" setting on each coup
 
 1. The classic cart: the gift is shown as Free, its quantity is fixed, and the total doesn't include it.
 2. The block cart: the gift's original price is crossed out and its quantity can't be changed.
-3. Choose the Free gift product on the coupon's General tab.
+3. Choose the Free gift product on the coupon's General tab, and copy the link to share.
 4. The order screen shows the gift line and the coupon that added it.
 
 == Changelog ==
+
+= 2.3.0 =
+* New: coupon links. Copy the **Coupon link** from a gift coupon and share it. If the customer's cart is empty or doesn't qualify yet, the coupon is saved and applied as soon as it does.
+* Improved: the label under a gift is shorter, and shows the coupon code in a small tag that uses your theme's font and colors.
 
 = 2.2.0 =
 * Changed: the gift now needs another product in the cart, so customers can't check out with only the free gift. To allow that for a coupon, check the new **Gift without a purchase** box.
@@ -127,6 +131,9 @@ It stores the chosen gift and the "Gift without a purchase" setting on each coup
 * Original code snippet.
 
 == Upgrade Notice ==
+
+= 2.3.0 =
+New: share a gift coupon as a link. The gift label in the cart is shorter and clearer. No changes to your settings.
 
 = 2.2.0 =
 Fixes "Order again" charging for the free gift. Gifts now need another product in the cart. To give one away with no purchase, check "Gift without a purchase" on the coupon.

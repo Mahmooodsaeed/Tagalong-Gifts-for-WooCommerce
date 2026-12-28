@@ -3,7 +3,7 @@
  * Plugin Name:          Tagalong Gifts for WooCommerce
  * Plugin URI:           https://github.com/Mahmooodsaeed/Tagalong-Gifts-for-WooCommerce
  * Description:          Give customers a free product when they apply a coupon. Choose the gift on the coupon screen.
- * Version:              2.2.0
+ * Version:              2.3.0
  * Author:               Mahmood Saeed
  * Author URI:           https://www.linkedin.com/in/mahmood-i-saeed
  * License:              MIT
@@ -20,7 +20,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'TAGALONG_GIFTS_VERSION', '2.2.0' );
+define( 'TAGALONG_GIFTS_VERSION', '2.3.0' );
 define( 'TAGALONG_GIFTS_FILE', __FILE__ );
 
 /**
@@ -328,7 +328,7 @@ final class Tagalong_Gifts {
 					'label'             => __( 'Coupon link', 'tagalong-gifts-for-woocommerce' ),
 					'description'       => __( 'Share this link in emails or on social media. It applies the coupon for the customer. If their cart is empty, the gift is added as soon as they add a product.', 'tagalong-gifts-for-woocommerce' ),
 					'desc_tip'          => true,
-					'style'             => 'width: 80%;',
+					'style'             => 'width: calc(100% - 3em);',
 					'value'             => add_query_arg( self::LINK_ARG, rawurlencode( $coupon->get_code() ), wc_get_page_permalink( 'shop' ) ),
 					'custom_attributes' => array(
 						'readonly' => 'readonly',
