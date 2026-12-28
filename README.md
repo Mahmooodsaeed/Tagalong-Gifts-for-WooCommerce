@@ -17,7 +17,7 @@ You choose the gift on the coupon's own edit screen. When a customer applies tha
 - **Refuses a coupon whose gift isn't available** (out of stock, deleted or not for sale), with a clear message instead of a coupon that does nothing.
 - **Comes with a purchase.** The gift needs another product in the cart, so nobody checks out with only the free item. You can turn this off for a coupon.
 - **Shows you problems first.** The coupon list has a **Free gift** column, and warns you when a gift is out of stock, unpublished, deleted or has no price.
-- **Labels the gift everywhere:** "Free gift: with coupon freemug" in the cart, checkout, order emails, My Account and the order screen, plus a private order note.
+- **Labels the gift everywhere:** "Free gift: coupon freemug" in the cart, checkout, order emails, My Account and the order screen, plus a private order note.
 - **Works with WooCommerce's current and classic setups:** Cart and Checkout blocks, the classic shortcode pages, and both order storage types (HPOS and the older posts storage).
 
 ## Install
@@ -60,7 +60,7 @@ WooCommerce must be installed and active.
 
 ### On the order
 
-The gift is a normal order line at $0.00 with **Free gift: with coupon …** under it. It reduces stock like any other product. A private note is also added, for example *Free gift "Coffee Mug" (#11) added with coupon "freemug".*
+The gift is a normal order line at $0.00 with **Free gift: coupon …** under it. It reduces stock like any other product. A private note is also added, for example *Free gift "Coffee Mug" (#11) added with coupon "freemug".*
 
 ![Order screen with the gift line](screenshots/order-items.png)
 
@@ -93,7 +93,7 @@ add_filter( 'tagalong_gift_coupon_map', function ( $map ) {
 
 ## How it's built
 
-A single-file WordPress plugin ([`tagalong-gifts-for-woocommerce.php`](tagalong-gifts-for-woocommerce.php), about 950 lines with comments) that uses only WooCommerce's own hooks. It has no settings page, no database tables, no JavaScript and no CSS.
+A single-file WordPress plugin ([`tagalong-gifts-for-woocommerce.php`](tagalong-gifts-for-woocommerce.php), about 950 lines with comments) that uses only WooCommerce's own hooks. It has no settings page, no database tables and no JavaScript. The only CSS is a few lines for the gift label, on the cart, checkout and account pages, and it takes its font and colors from the theme.
 
 ### Highlights
 
@@ -127,7 +127,7 @@ A single-file WordPress plugin ([`tagalong-gifts-for-woocommerce.php`](tagalong-
           ▼
  Checkout (classic or blocks)
    • order line gets hidden meta _tagalong_gift_coupon
-   • shown as "Free gift: with coupon freemug"
+   • shown as "Free gift: coupon freemug"
    • private order note, written once
 ```
 

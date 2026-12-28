@@ -219,7 +219,7 @@ function tagalong_test_setup( WP_REST_Request $r ) {
 	);
 
 	// Classic (shortcode) cart and checkout pages, next to the block ones WooCommerce creates.
-	$ids['classic_cart']     = wp_insert_post( array( 'post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Classic Cart', 'post_name' => 'classic-cart', 'post_content' => '[woocommerce_cart]' ) );
+	$ids['classic_cart']     = wp_insert_post( array( 'post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Classic Cart', 'post_name' => 'classic-cart', 'post_content' => '<!-- wp:group {"align":"wide"} --><div class="wp-block-group alignwide">[woocommerce_cart]</div><!-- /wp:group -->' ) );
 	$ids['classic_checkout'] = wp_insert_post( array( 'post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Classic Checkout', 'post_name' => 'classic-checkout', 'post_content' => '[woocommerce_checkout]' ) );
 
 	$ids['storage'] = \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ? 'hpos' : 'posts';

@@ -90,6 +90,7 @@ final class Tagalong_Gifts {
 		add_filter( 'woocommerce_order_again_cart_item_data', array( $this, 'mark_old_gift' ), 10, 2 );
 
 		// Cart display (classic cart and mini cart; the block cart reads the same item data).
+		add_action( 'wp_enqueue_scripts', array( $this, 'add_label_style' ) );
 		add_filter( 'woocommerce_get_item_data', array( $this, 'cart_item_data' ), 10, 2 );
 		add_filter( 'woocommerce_cart_item_price', array( $this, 'free_price_html' ), 10, 2 );
 		add_filter( 'woocommerce_cart_item_subtotal', array( $this, 'free_price_html' ), 10, 2 );
@@ -764,7 +765,39 @@ final class Tagalong_Gifts {
 	*/
 
 	/**
-	 * "Free gift: with coupon X" under the product name (classic and block cart, checkout, mini cart).
+	 * A few lines of CSS for the gift label, on the pages that show it. Colors and font come from the
+	 * theme. Without this CSS (in a mini cart on another page, or in emails) the label is plain text.
+	 */
+	public function add_label_style() {
+		if ( ! is_cart() && ! is_checkout() && ! is_account_page() ) {
+			return;
+		}
+		$icon = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M3 8h18v4H3zM5 12h14v9H5zM12 8v13M12 8C9 8 7 7 7 5s4-3 5 3c1-6 5-5 5-3s-2 3-5 3z'/%3E%3C/svg%3E\")";
+		wp_register_style( 'tagalong-gifts', false, array(), TAGALONG_GIFTS_VERSION );
+		wp_enqueue_style( 'tagalong-gifts' );
+		wp_add_inline_style(
+			'tagalong-gifts',
+			'.tagalong-gift-code{position:relative;display:inline-flex;align-items:center;gap:.4em;padding:.15em .6em;border:1px dashed;border-radius:4px;font-size:.875em;font-weight:600;line-height:1.5;overflow-wrap:break-word}'
+			. '.tagalong-gift-code::before{content:"";flex:none;width:1em;height:1em;background:currentColor;-webkit-mask:' . $icon . ' center/contain no-repeat;mask:' . $icon . ' center/contain no-repeat}'
+			. '.tagalong-gift-code span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}'
+			. '.tagalong-free{font-weight:600}'
+		);
+	}
+
+	/**
+	 * The coupon that a gift came with. add_label_style() turns it into a small tag that shows only the
+	 * code. Everywhere else it reads "coupon X".
+	 *
+	 * @param string $code Coupon code.
+	 * @return string HTML.
+	 */
+	private function coupon_html( $code ) {
+		/* translators: %s: coupon code. Keep the span around the words that aren't the code. */
+		return '<span class="tagalong-gift-code">' . sprintf( __( '<span>coupon</span> %s', 'tagalong-gifts-for-woocommerce' ), esc_html( $code ) ) . '</span>';
+	}
+
+	/**
+	 * "Free gift: coupon X" under the product name (classic and block cart, checkout, mini cart).
 	 *
 	 * @param array $item_data Item data.
 	 * @param array $cart_item Cart item.
@@ -773,9 +806,9 @@ final class Tagalong_Gifts {
 	public function cart_item_data( $item_data, $cart_item ) {
 		if ( ! empty( $cart_item[ self::CART_KEY ] ) ) {
 			$item_data[] = array(
-				'key'   => __( 'Free gift', 'tagalong-gifts-for-woocommerce' ),
-				/* translators: %s: coupon code */
-				'value' => sprintf( __( 'with coupon %s', 'tagalong-gifts-for-woocommerce' ), $cart_item[ self::CART_KEY ] ),
+				'key'     => __( 'Free gift', 'tagalong-gifts-for-woocommerce' ),
+				'value'   => $cart_item[ self::CART_KEY ],
+				'display' => $this->coupon_html( $cart_item[ self::CART_KEY ] ),
 			);
 		}
 		return $item_data;
@@ -878,7 +911,7 @@ final class Tagalong_Gifts {
 	}
 
 	/**
-	 * Show "Free gift: with coupon X" on the order line in the admin, emails and My Account.
+	 * Show "Free gift: coupon X" on the order line in the admin, emails and My Account.
 	 *
 	 * @param array         $meta Formatted meta.
 	 * @param WC_Order_Item $item Order item.
@@ -892,8 +925,7 @@ final class Tagalong_Gifts {
 				'key'           => 'tagalong_free_gift',
 				'value'         => $code,
 				'display_key'   => __( 'Free gift', 'tagalong-gifts-for-woocommerce' ),
-				/* translators: %s: coupon code */
-				'display_value' => esc_html( sprintf( __( 'with coupon %s', 'tagalong-gifts-for-woocommerce' ), $code ) ),
+				'display_value' => $this->coupon_html( $code ),
 			);
 		}
 		return $meta;
