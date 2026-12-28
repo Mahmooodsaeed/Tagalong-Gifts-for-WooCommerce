@@ -327,6 +327,7 @@ final class Tagalong_Gifts {
 					'label'             => __( 'Coupon link', 'tagalong-gifts-for-woocommerce' ),
 					'description'       => __( 'Share this link in emails or on social media. It applies the coupon for the customer. If their cart is empty, the gift is added as soon as they add a product.', 'tagalong-gifts-for-woocommerce' ),
 					'desc_tip'          => true,
+					'style'             => 'width: 80%;',
 					'value'             => add_query_arg( self::LINK_ARG, rawurlencode( $coupon->get_code() ), wc_get_page_permalink( 'shop' ) ),
 					'custom_attributes' => array(
 						'readonly' => 'readonly',
