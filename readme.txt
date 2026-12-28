@@ -25,11 +25,11 @@ Choose a **Free gift product** on any coupon. When a customer applies that coupo
 * **Refuses a coupon whose gift isn't available** (out of stock, deleted or not for sale), with a clear message.
 * **Comes with a purchase.** The gift needs another product in the cart, so nobody checks out with only the free item. You can turn this off for a coupon, for example to give away samples.
 * **Shows problems to you first.** The coupon list has a Free gift column, and warns you when a gift is out of stock, unpublished or has no price.
-* **Labelled everywhere:** "Free gift: with coupon freemug" in the cart, checkout, order emails, My Account and the order screen, plus a private order note.
+* **Labelled everywhere:** "Free gift: coupon freemug" in the cart, checkout, order emails, My Account and the order screen, plus a private order note.
 * **Works with the Cart and Checkout blocks and the classic cart and checkout.**
 * **Compatible with High-Performance Order Storage (HPOS).**
 * Uses WooCommerce's own coupon rules: expiry dates, minimum spend, usage limits and so on.
-* No settings page, no extra database tables, no scripts or styles loaded on your store.
+* No settings page, no extra database tables, no scripts. A few lines of CSS for the gift label load on the cart, checkout and account pages only, and use your theme's font and colors.
 
 = For developers =
 

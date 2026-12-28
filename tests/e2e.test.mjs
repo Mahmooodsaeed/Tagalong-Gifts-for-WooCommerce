@@ -338,7 +338,7 @@ describe('Block cart (Store API)', () => {
     assert.equal(gift.product_id, ids.mug);
     assert.equal(gift.total, 0);
     assert.equal(gift.gift, 'freemug');
-    assert.ok(gift.meta.includes('Free gift: with coupon freemug'), JSON.stringify(gift.meta));
+    assert.ok(gift.meta.includes('Free gift: coupon freemug'), JSON.stringify(gift.meta));
     assert.equal(o.notes.filter((n) => n.includes('Free gift "Coffee Mug"')).length, 1, JSON.stringify(o.notes));
     await s.dispose();
   });
@@ -367,10 +367,21 @@ describe('Classic cart and checkout (browser)', () => {
     assert.equal((await row.locator('td.product-price').innerText()).trim(), 'Free');
     assert.equal((await row.locator('td.product-subtotal').innerText()).trim(), 'Free');
     assert.equal(await row.locator('input.qty').count(), 0, 'no quantity box');
-    assert.match(await row.innerText(), /Free gift:\s*with coupon freemug/);
+    assert.equal(await row.locator('.tagalong-gift-code').evaluate((e) => getComputedStyle(e).borderStyle), 'dashed', 'label is styled');
+    assert.match(await row.innerText(), /Free gift:\s*coupon\s+freemug/);
     assert.match(await page.locator('.order-total').innerText(), /\$20\.00/);
     assert.match(await page.locator('.cart-discount').innerText(), /Free gift/, 'coupon row says Free gift, not -$0.00');
     if (SHOTS) await page.locator('.woocommerce').first().screenshot({ path: path.join(shotDir, 'classic-cart.png') });
+    await page.close();
+  });
+
+  test('the label styles load only on the pages that show it', async () => {
+    const page = await newPage();
+    const styled = () => page.locator('#tagalong-gifts-inline-css').count();
+    await page.goto(server.url);
+    assert.equal(await styled(), 0, 'not on the home page');
+    await page.goto(`${server.url}/cart/`);
+    assert.equal(await styled(), 1, 'on the cart page');
     await page.close();
   });
 
@@ -429,7 +440,7 @@ describe('Classic cart and checkout (browser)', () => {
     // Classic template (.woocommerce-order-details) or the block Order Confirmation template.
     const details = await page.locator('.woocommerce-order-details, .wc-block-order-confirmation-totals').first().innerText();
     assert.match(details, /Coffee Mug/);
-    assert.match(details, /Free gift:\s*with coupon freemug/);
+    assert.match(details, /Free gift:\s*coupon\s+freemug/);
     const id = Number(new URL(page.url()).pathname.match(/order-received\/(\d+)/)[1]);
     lastOrderId = id;
     const o = await order(id);
@@ -559,7 +570,7 @@ describe('Admin', () => {
     const items = page.locator('#woocommerce-order-items');
     await items.waitFor();
     const text = await items.innerText();
-    assert.match(text, /Free gift:\s*with coupon freemug/);
+    assert.match(text, /Free gift:\s*coupon\s+freemug/);
     assert.doesNotMatch(text, /_tagalong_gift_coupon/);
     if (SHOTS) await items.screenshot({ path: path.join(shotDir, 'order-items.png') });
   });
