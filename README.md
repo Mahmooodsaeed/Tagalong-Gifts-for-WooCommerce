@@ -16,6 +16,7 @@ You choose the gift on the coupon's own edit screen. When a customer applies tha
 - **Keeps coupon and gift together.** Remove the gift and the coupon is removed. Remove the coupon, or let WooCommerce drop it (for example, the cart falls below the coupon's minimum spend), and the gift is removed.
 - **Refuses a coupon whose gift isn't available** (out of stock, deleted or not for sale), with a clear message instead of a coupon that does nothing.
 - **Comes with a purchase.** The gift needs another product in the cart, so nobody checks out with only the free item. You can turn this off for a coupon.
+- **Coupon links.** Copy a link from the coupon and share it. Customers don't have to type the code, and if their cart is empty, the gift is added with their first product.
 - **Shows you problems first.** The coupon list has a **Free gift** column, and warns you when a gift is out of stock, unpublished, deleted or has no price.
 - **Labels the gift everywhere:** "Free gift: with coupon freemug" in the cart, checkout, order emails, My Account and the order screen, plus a private order note.
 - **Works with WooCommerce's current and classic setups:** Cart and Checkout blocks, the classic shortcode pages, and both order storage types (HPOS and the older posts storage).
@@ -41,6 +42,17 @@ WooCommerce must be installed and active.
 | **6. Publish** | Customers can now use the code in the cart or at checkout. |
 
 ![Free gift product field on the coupon screen](screenshots/coupon-settings.png)
+
+### Share it as a link
+
+Copy the **Coupon link** from the coupon's General tab, or build your own:
+
+| Link | What it does |
+|---|---|
+| `/any-page/?apply_coupon=freemug` | Applies the coupon. If the cart doesn't qualify yet (it's empty, or below the minimum spend), the coupon is saved for that visitor and applied as soon as it does. |
+| `/?add-to-cart=123&apply_coupon=freemug` | Adds product 123 and its free gift. |
+
+Links work for coupons that have a free gift. An expired or used-up coupon shows WooCommerce's usual message.
 
 ### What the customer sees
 
@@ -102,6 +114,7 @@ A single-file WordPress plugin ([`tagalong-gifts-for-woocommerce.php`](tagalong-
 - **Sync in both directions, with a safety net.** Separate hooks handle a coupon being applied or removed and a gift being removed or restored. One sync pass before each total calculation also fixes any mismatch that slipped past them, for example when all coupons are cleared at once.
 - **Validation where WooCommerce expects it.** An unavailable gift makes the coupon invalid through `woocommerce_coupon_is_valid`. WooCommerce then shows the message everywhere, including the block cart.
 - **The gift never affects its own coupon.** Gift lines are left out through `woocommerce_coupon_get_items_to_validate` when WooCommerce checks a coupon's rules. Otherwise a free mug could satisfy "requires a mug", or a gift on sale could break "exclude sale items".
+- **Coupon links wait for the right moment.** A coupon from a link is kept in the WooCommerce session and tried again, silently, after each total calculation, so it works the same for every way of changing the cart. Only refusals that the customer can still fix are saved: an expired coupon isn't.
 - **One code path for block and classic checkout.** The gift marker is copied to the order line in `woocommerce_checkout_create_order_line_item`, which both checkouts call. The note is written after the order is saved, from `woocommerce_checkout_order_created` (classic) and `woocommerce_store_api_checkout_order_processed` (blocks), and only once.
 - **Declared compatible** with High-Performance Order Storage and the Cart and Checkout blocks, and uses only WooCommerce's object API for orders.
 - **End-to-end tests** on a real WordPress and WooCommerce site, covering the Store API, the classic cart in a browser, the admin, and the PHP error log.
@@ -165,6 +178,7 @@ The tests start a throwaway WordPress site with [WordPress Playground](https://w
 
 - **Block cart (Store API):** gift added in any letter case, price 0, quantity locked, removal both ways, paid and gift units kept apart, an out-of-stock gift, a variation as the gift, the code-based map, minimum spend, the gift needing a purchase, the gift staying out of its own coupon's rules, the last unit in stock, use alongside a discount coupon, no stray notices, and a full block checkout with the order line and note checked.
 - **Classic cart and checkout** in Chromium: the "Free" labels and fixed quantity, removing the gift with Undo, removing the coupon or the last paid product, and a full classic checkout.
+- **Coupon links:** full cart, empty cart, minimum spend, an expired coupon, a product and its gift in one link, and codes that aren't gift coupons.
 - **Admin:** the coupon field shows and saves through the product search, a variable product is refused, the "Gift without a purchase" box saves, gift problems show on the coupon and in the list, "Order again" leaves the old gift out, and the order screen shows the readable gift line.
 - **PHP log:** fails if the plugin causes any PHP error, warning, notice or deprecation.
 

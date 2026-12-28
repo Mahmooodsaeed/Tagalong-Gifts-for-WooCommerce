@@ -211,6 +211,7 @@ function tagalong_test_setup( WP_REST_Request $r ) {
 			'lastposter' => $coupon( 'LastPoster', $last ),
 			'draftgift'  => $coupon( 'DraftGift', $draft ),
 			'keepcoupon' => $coupon( 'KeepCoupon', $mug ),
+			'expired'    => $coupon( 'Expired', $mug, array( 'date_expires' => '2020-01-01' ) ),
 			// Rules that the gift itself breaks, or would satisfy on its own.
 			'excluded'   => $coupon( 'Excluded', $mug, array( 'amount' => '5', 'excluded_product_ids' => array( $mug ) ) ),
 			'nosale'     => $coupon( 'NoSale', $sale, array( 'exclude_sale_items' => true ) ),
